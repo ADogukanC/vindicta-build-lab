@@ -1096,7 +1096,7 @@
     "info": [
       {
         "type": "Active",
-        "cooldown": 45,
+        "cooldown": 52,
         "chargeUp": null,
         "rows": [
           {
@@ -1262,7 +1262,7 @@
             "conditional": true,
             "emphasis": true,
             "scale": {
-              "value": 1.1,
+              "value": 1.25,
               "kind": "spirit"
             }
           },
@@ -1766,7 +1766,7 @@
     "info": [
       {
         "type": "Passive",
-        "cooldown": 90,
+        "cooldown": 105,
         "chargeUp": null,
         "rows": [
           {
@@ -5020,7 +5020,7 @@
           },
           {
             "key": "DebuffDuration",
-            "value": 8,
+            "value": 7,
             "type": "tech_damage",
             "conditional": false,
             "emphasis": false
@@ -6562,7 +6562,7 @@
       "defaultActive": false
     },
     "perBoon": {
-      "procWeaponDamagePct": 2
+      "procWeaponDamagePct": 1.8
     },
     "info": [
       {
@@ -6577,7 +6577,7 @@
             "conditional": true,
             "emphasis": true,
             "scale": {
-              "value": 1.24,
+              "value": 1.12,
               "kind": "boon"
             }
           },
@@ -6997,7 +6997,7 @@
     ],
     "isImbue": false,
     "stats": {
-      "falloffRangePct": 20.0,
+      "falloffRangePct": 18,
       "bulletVelocityPct": 60.0,
       "weaponDamagePct": 10.0,
       "sprintSpeedFlat": 1.0,
@@ -7324,7 +7324,7 @@
     "isImbue": false,
     "stats": {
       "fireRatePct": 5.0,
-      "procSpiritDamageFlat": 43.0,
+      "procSpiritDamageFlat": 37,
       "procChancePct": 20.0
     },
     "enabled": true,

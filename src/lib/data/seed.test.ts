@@ -210,7 +210,7 @@ describe("item catalogue", () => {
     expect(sharpshooter.stats.weaponDamagePct).toBe(10);
     expect(sharpshooter.conditionalStats?.weaponDamagePct).toBe(60);
     expect(sharpshooter.stats.bulletVelocityPct).toBe(60);
-    expect(sharpshooter.stats.falloffRangePct).toBe(20);
+    expect(sharpshooter.stats.falloffRangePct).toBe(18); // 20% last patch
 
     // Spellslinger: 11% fire rate and 10% reload speed per stack, 6 stacks.
     const spellslinger = bySlug.get("spellslinger")!;
