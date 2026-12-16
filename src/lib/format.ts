@@ -43,3 +43,22 @@ export const CATEGORY_COLOR: Record<string, string> = {
   Vitality: "#6bbf59",
   Spirit: "#a879e6",
 };
+
+/**
+ * Rounds each part to a whole number so the rounded parts sum to the rounded
+ * total (largest-remainder method). Lets a breakdown shown in whole numbers
+ * add up on paper to the whole-number headline it explains, rather than
+ * drifting by one or two from independent rounding.
+ */
+export function roundToTotal(parts: number[]): number[] {
+  const target = Math.round(parts.reduce((s, v) => s + v, 0));
+  const floors = parts.map(Math.floor);
+  let remaining = target - floors.reduce((s, v) => s + v, 0);
+  const order = parts
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac);
+  const out = floors.slice();
+  for (let k = 0; remaining > 0 && k < order.length; k++, remaining--) out[order[k].i] += 1;
+  for (let k = order.length - 1; remaining < 0 && k >= 0; k--, remaining++) out[order[k].i] -= 1;
+  return out;
+}

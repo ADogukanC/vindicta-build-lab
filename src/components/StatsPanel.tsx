@@ -389,8 +389,23 @@ export function StatsPanel({
               />
             )}
 
-            <Row label="Damage per magazine" value={fmtInt(pick(result.perClip.ground))} />
-            <Row label="Damage per magazine in flight" value={fmtInt(pick(result.perClip.flight))} />
+            <Row
+              label={`Damage per magazine (${fmt(result.ammo, 1)} bullets)`}
+              value={fmtInt(pick(result.perClip.ground))}
+              hint={`Bullet damage × magazine: ${fmt(pick(result.perBullet.ground))} × ${fmt(result.ammo, 1)}`}
+            />
+            <Row
+              label={`Damage per magazine in flight (${fmt(result.flightAmmo, 1)} bullets)`}
+              value={fmtInt(pick(result.perClip.flight))}
+              hint={`Bullet damage in flight × magazine in flight: ${fmt(pick(result.perBullet.flight))} × ${fmt(
+                result.flightAmmo,
+                1,
+              )}.${
+                result.flightAmmo > result.ammo
+                  ? ` Flight's tier 1 upgrade adds ${fmt(result.flightAmmo - result.ammo, 1)} bullets (+50% of base ammo) while airborne.`
+                  : " Same magazine as on the ground — Flight's tier 1 upgrade (+50% base ammo while airborne) isn't taken at these boons."
+              }`}
+            />
           </Section>
 
           <Section title="Damage per second">

@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
 import { SEED_HERO, SEED_ITEMS, SEED_PROGRESSION } from "../data/seed";
 import { createBuild, createBuildItem } from "../build";
 import type { BuildItem } from "../types";
-import { itemContributions, purchaseCandidates, sameTierAlternatives } from "./metrics";
+import { dpsAttribution, itemContributions, purchaseCandidates, sameTierAlternatives } from "./metrics";
+import { calculateBuild } from "./engine";
 
 const ctx = { hero: SEED_HERO, items: SEED_ITEMS, progression: SEED_PROGRESSION };
 const bySlug = new Map(SEED_ITEMS.map((i) => [i.slug, i]));
@@ -281,5 +282,82 @@ describe("sameTierAlternatives", () => {
     const none = sameTierAlternatives(build, ctx, 0, 5, "none").find((r) => r.isCurrent)!;
     const full = sameTierAlternatives(build, ctx, 0, 5, "full").find((r) => r.isCurrent)!;
     expect(full.flightDps).toBeGreaterThan(none.flightDps);
+  });
+
+  it("uses the boons at that slot, not the boons the souls slider has reached since", () => {
+    // Slider far past the end of the plan: boons there are much higher than
+    // when Weakening Headshot was actually bought. The actual pick's row must
+    // equal the build page's own number with the slider parked right at that
+    // purchase, and nothing bought after it.
+    const items = [createBuildItem(closeQuarters), createBuildItem(weakeningHeadshot), createBuildItem(hollowPoint)];
+    const build = createBuild({ items, soulsEarned: 62800 });
+    const current = sameTierAlternatives(build, ctx, 1, 50).find((r) => r.isCurrent)!;
+    const atSlot = calculateBuild({ ...build, items: items.slice(0, 2) }, ctx);
+    const threshold = atSlot.timeline.transactions[1].threshold;
+    const expected = calculateBuild({ ...build, items: items.slice(0, 2), soulsEarned: threshold }, ctx);
+    expect(current.groundDps).toBeCloseTo(expected.burstDps.ground.shredded, 6);
+    expect(current.flightDps).toBeCloseTo(expected.burstDps.flight.shredded, 6);
+    const atSlider = calculateBuild(build, ctx);
+    expect(expected.boons).toBeLessThan(atSlider.boons);
+  });
+
+  it("pins the same boons for every candidate, whatever it costs", () => {
+    const items = [createBuildItem(extendedMagazine), createBuildItem(weakeningHeadshot)];
+    const build = createBuild({ items, soulsEarned: 62800 });
+    // Titanic Magazine (if tier 2 and absorbing Extended Magazine) would cost
+    // less here; all rows should still be judged at one boon count, which we
+    // can see indirectly: no row moves if the slider moves further.
+    const a = sameTierAlternatives(build, ctx, 1, 50);
+    const b = sameTierAlternatives({ ...build, soulsEarned: 20000 }, ctx, 1, 50);
+    expect(a.map((r) => [r.item.slug, r.flightDps])).toEqual(b.map((r) => [r.item.slug, r.flightDps]));
+  });
+});
+
+describe("dpsAttribution", () => {
+  const ctxItems = (slugs: string[]) => slugs.map((slug) => createBuildItem(bySlug.get(slug)!));
+
+  it("splits the headline DPS into a base plus per-item shares that add up exactly", () => {
+    const build = createBuild({
+      items: ctxItems([
+        "close-quarters",
+        "extended-magazine",
+        "weakening-headshot",
+        "hollow-point",
+        "glass-cannon",
+        "extra-health",
+      ]),
+      soulsEarned: 30000,
+    });
+    const headline = calculateBuild(build, ctx);
+    const { base, shares, total } = dpsAttribution(build, ctx);
+    expect(shares.size).toBe(headline.timeline.held.length);
+    for (const mode of ["ground", "flight"] as const) {
+      for (const kind of ["raw", "shredded"] as const) {
+        const sum = [...shares.values()].reduce((s, p) => s + p[mode][kind], base[mode][kind]);
+        expect(sum).toBeCloseTo(headline.burstDps[mode][kind], 6);
+        expect(total[mode][kind]).toBeCloseTo(headline.burstDps[mode][kind], 6);
+      }
+    }
+    // A pure health item adds no damage.
+    expect(shares.get("extra-health")!.ground.shredded).toBeCloseTo(0, 6);
+  });
+
+  it("scores items as the build has them set, not with forced assumptions", () => {
+    const entry = { ...createBuildItem(glassCannon), active: false, stacks: 0 };
+    const build = createBuild({ items: [entry], soulsEarned: 30000 });
+    const headline = calculateBuild(build, ctx);
+    const { base, shares } = dpsAttribution(build, ctx);
+    expect(base.ground.shredded + shares.get("glass-cannon")!.ground.shredded).toBeCloseTo(
+      headline.groundDps,
+      6,
+    );
+  });
+
+  it("only scores held items", () => {
+    const build = createBuild({
+      items: [createBuildItem(closeQuarters), createBuildItem(cheatDeath)],
+      soulsEarned: 1600,
+    });
+    expect([...dpsAttribution(build, ctx).shares.keys()]).toEqual(["close-quarters"]);
   });
 });

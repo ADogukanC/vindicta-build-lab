@@ -5,11 +5,11 @@
  * table, the bar chart and the metric picker all stay in sync, and adding a new
  * comparable number is a one-line change.
  */
-import type { CalcResult } from "./engine";
+import type { CalcResult, DamageSet } from "./engine";
 import { calculateBuild } from "./engine";
 import type { Build, BuildItem, CalcContext, Item } from "../types";
 import { addItemToBuild, createBuildItem } from "../build";
-import { planCost } from "./timeline";
+import { MAX_ITEM_SLOTS, planCost, planTimeline } from "./timeline";
 
 /**
  * Passed as `maxSlots` when evaluating a purchase candidate, so a loadout
@@ -503,6 +503,113 @@ export function purchaseCandidates(
     .slice(0, limit);
 }
 
+/** Ground and Flight burst DPS, each with and without this build's shred. */
+export interface DpsPair {
+  ground: DamageSet;
+  flight: DamageSet;
+}
+
+export interface DpsAttribution {
+  /** The hero alone at these boons, holding nothing. */
+  base: DpsPair;
+  /** Each held item's share, keyed by slug. `base` + every share = `total`. */
+  shares: Map<string, DpsPair>;
+  /** Equal to the build page's headline numbers. */
+  total: DpsPair;
+}
+
+const dpsPairOf = (r: CalcResult): DpsPair => ({
+  ground: r.burstDps.ground,
+  flight: r.burstDps.flight,
+});
+
+/**
+ * Splits the build page's headline Ground/Flight DPS into a hero baseline plus
+ * one share per held item, such that they add up *exactly* to the headline.
+ *
+ * A leave-one-out delta (what `itemContributions` reports) can't do that:
+ * damage is multiplicative — weapon damage % times fire rate times shred — so
+ * the drop from removing any one item includes its interaction with every
+ * other item, and those interactions get counted once per item involved.
+ * Purchase-order deltas would add up, but they credit the whole interaction to
+ * whichever item happened to be bought second.
+ *
+ * Instead each item gets its Shapley value: its marginal DPS averaged over
+ * every order the held items could have been added in. That splits every
+ * interaction evenly between the items involved, doesn't depend on purchase
+ * order, and sums to the total by construction. It needs the engine run once
+ * per subset of the held loadout — 4096 runs at a full 12 slots, a few hundred
+ * milliseconds — so callers should compute it off the input path.
+ *
+ * Items are scored as the build actually has them set (toggles, stacks,
+ * imbues), at the build's own boons — unlike the value-per-soul tools there is
+ * no assumption pass, because the point is to explain the number on screen.
+ */
+export function dpsAttribution(build: Build, ctx: CalcContext): DpsAttribution {
+  const actual = calculateBuild(build, ctx);
+  const held = actual.timeline.held;
+  const n = held.length;
+
+  // Boons pinned to the real figure, souls high enough that every subset is
+  // simply held, no slot cap and no sells: each subset is "the same moment in
+  // the match, holding only these items".
+  const subsetBuild = (mask: number): Build => ({
+    ...build,
+    items: held.filter((_, k) => mask & (1 << k)),
+    sellOrder: [],
+    soulsEarned: Number.MAX_SAFE_INTEGER,
+    boonsFromSouls: false,
+    boons: actual.boons,
+  });
+
+  const size = 1 << n;
+  const values: DpsPair[] = new Array(size);
+  for (let mask = 0; mask < size; mask++) {
+    values[mask] =
+      mask === size - 1
+        ? dpsPairOf(actual)
+        : dpsPairOf(calculateBuild(subsetBuild(mask), ctx, { maxSlots: UNLIMITED_SLOTS }));
+  }
+
+  // weight[s] = s! (n - s - 1)! / n!, the share of orderings in which exactly
+  // the s items of a given subset come before item i.
+  const factorial = [1];
+  for (let k = 1; k <= n; k++) factorial[k] = factorial[k - 1] * k;
+  const weight = (s: number) => (factorial[s] * factorial[n - s - 1]) / factorial[n];
+
+  const zero = (): DpsPair => ({
+    ground: { raw: 0, shredded: 0 },
+    flight: { raw: 0, shredded: 0 },
+  });
+  const shares = new Map<string, DpsPair>();
+  for (let i = 0; i < n; i++) {
+    const bit = 1 << i;
+    const share = zero();
+    for (let mask = 0; mask < size; mask++) {
+      if (mask & bit) continue;
+      const w = weight(popcount(mask));
+      const without = values[mask];
+      const withIt = values[mask | bit];
+      share.ground.raw += w * (withIt.ground.raw - without.ground.raw);
+      share.ground.shredded += w * (withIt.ground.shredded - without.ground.shredded);
+      share.flight.raw += w * (withIt.flight.raw - without.flight.raw);
+      share.flight.shredded += w * (withIt.flight.shredded - without.flight.shredded);
+    }
+    shares.set(held[i].slug, share);
+  }
+
+  return { base: values[0], shares, total: values[size - 1] };
+}
+
+function popcount(x: number): number {
+  let count = 0;
+  while (x) {
+    x &= x - 1;
+    count++;
+  }
+  return count;
+}
+
 export interface TierAlternative {
   item: Item;
   isCurrent: boolean;
@@ -514,30 +621,27 @@ export interface TierAlternative {
 }
 
 /**
- * "What if I'd bought something else here": every other same-tier item
- * (plus the item actually bought, for comparison) evaluated as if it had
- * been bought in that exact slot instead — with everything bought *before*
- * it in the plan, and nothing after, so the swap doesn't get credit for or
- * blamed for purchases that came later. Ranked by Flight DPS — Vindicta's
- * own damage gimmick, and the number the rest of the build page treats as
- * her headline output — with ground DPS carried alongside as a secondary
- * figure. Since every item at a given tier costs the same, ranking by raw
- * value is equivalent to ranking by value per soul; there is no cost
- * difference between candidates to normalize away.
+ * "What if I'd bought something else here": every same-tier item (plus the
+ * item actually bought, for comparison) evaluated as if it had been bought in
+ * that exact slot instead — the moment right after the purchase, nothing
+ * later.
  *
- * Souls earned is bumped to whatever this hypothetical plan costs (never
- * lowered below what the real build already has), the same "just enough to
- * reach this one purchase" rule `purchaseCandidates` uses — but unlike that
- * function, boons are read from the build's own settings rather than pinned
- * to today's count, so a swap early in the plan is judged with the boons the
- * player actually had at that point in the match, not the boons they have
- * now.
+ *  - **Items**: exactly what the plan holds just before this purchase, as the
+ *    build has them set (toggles, stacks, imbues), with the same sells the
+ *    real plan makes to free a slot — then the candidate. Nothing bought later
+ *    in the plan counts, whatever the souls slider says.
+ *  - **Boons**: the boons the player has right after the real purchase at this
+ *    slot, pinned for every candidate. Boons come from souls earned, not from
+ *    which item you picked, so a candidate that costs more (no component to
+ *    absorb) is not credited with extra levels, and one that costs less is
+ *    not penalised.
  *
- * `stackAssumption` sizes every stacking candidate's stack count the same
- * way `itemContributions`/`purchaseCandidates` do (see `withAssumptions`),
- * so a "what if" swap involving Glass Cannon or Ballistic Enchantment is
- * judged consistently with the rest of the app's value-per-soul tools
- * rather than always assuming full stacks.
+ * Only the item in the slot gets the `stackAssumption` (and its conditional
+ * forced on), the actual pick included, so every row is judged on the same
+ * footing. A candidate imbue item is pointed at the same ability the actual
+ * pick was imbued into, or Flight if the actual pick isn't an imbue.
+ *
+ * Ranked by Flight DPS — Vindicta's headline — with ground DPS alongside.
  */
 export function sameTierAlternatives(
   build: Build,
@@ -553,31 +657,57 @@ export function sameTierAlternatives(
   const currentItem = currentEntry && bySlug.get(currentEntry.slug);
   if (!currentItem) return [];
 
+  const transaction = planTimeline(build, ctx.items, MAX_ITEM_SLOTS).transactions.find(
+    (t) => t.index === index,
+  );
+  if (!transaction) return [];
+
   const priorItems = build.items.slice(0, index);
-  // Anything already bought earlier in the plan can't be bought again here.
-  const ownedBefore = new Set(priorItems.map((i) => i.slug));
+  // Boons as they stand right after the real purchase at this slot.
+  const soulsAtSlot = transaction.threshold;
+  const boonsAtSlot = calculateBuild(
+    { ...build, items: [...priorItems, currentEntry], soulsEarned: soulsAtSlot },
+    ctx,
+  ).boons;
+
+  // What's in the inventory just before this purchase — anything bought and
+  // since sold or absorbed can be bought again here, anything still held can't.
+  const priorBuild: Build = { ...build, items: priorItems };
+  const heldBefore = calculateBuild(
+    { ...priorBuild, soulsEarned: planCost(priorBuild, ctx.items) },
+    ctx,
+  ).timeline.heldSlugs;
+
   const candidates = ctx.items.filter(
     (item) =>
       item.enabled &&
       item.tier === currentItem.tier &&
-      (item.slug === currentItem.slug || !ownedBefore.has(item.slug)),
+      (item.slug === currentItem.slug || !heldBefore.has(item.slug)),
   );
+  const currentImbueTarget = build.imbueTargets?.[currentItem.slug];
 
   const rows = candidates.map((item) => {
-    const entries = [...priorItems, createBuildItem(item)];
-    const assumedEntries = withAssumptions(entries, bySlug, stackAssumption);
+    const isCurrent = item.slug === currentItem.slug;
+    const [slotEntry] = withAssumptions(
+      [isCurrent ? currentEntry : createBuildItem(item)],
+      bySlug,
+      stackAssumption,
+    );
+    const imbueTargets = { ...(build.imbueTargets ?? {}) };
+    if (!isCurrent && item.imbuedStats && !imbueTargets[item.slug]) {
+      imbueTargets[item.slug] = currentImbueTarget ?? "flight";
+    }
+    const plan: Build = { ...build, items: [...priorItems, slotEntry], imbueTargets };
     const hypoBuild: Build = {
-      ...build,
-      items: assumedEntries,
-      soulsEarned: Math.max(
-        build.soulsEarned,
-        planCost({ ...build, items: assumedEntries }, ctx.items, UNLIMITED_SLOTS),
-      ),
+      ...plan,
+      soulsEarned: Math.max(soulsAtSlot, planCost(plan, ctx.items)),
+      boonsFromSouls: false,
+      boons: boonsAtSlot,
     };
-    const result = calculateBuild(hypoBuild, ctx, { maxSlots: UNLIMITED_SLOTS });
+    const result = calculateBuild(hypoBuild, ctx);
     return {
       item,
-      isCurrent: item.slug === currentItem.slug,
+      isCurrent,
       groundDps: groundMetric.get(result),
       flightDps: flightMetric.get(result),
     };

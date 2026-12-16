@@ -248,8 +248,14 @@ export function LoadoutPanel({
   /** Every purchase in the plan, in buy order. */
   rows: Row[];
   result: CalcResult;
-  /** Ground/Flight DPS lost if each held item were removed, keyed by slug. */
-  dpsContributions: Map<string, { ground: number; flight: number }>;
+  /**
+   * Each held item's share of the headline Ground/Flight DPS, keyed by slug,
+   * plus the hero's own baseline. Base + every share = the Output panel.
+   */
+  dpsContributions: {
+    base: { ground: number; flight: number } | null;
+    shares: Map<string, { ground: number; flight: number }>;
+  };
   sellOrder: string[];
   onRemove: (slug: string) => void;
   onPatch: (slug: string, patch: Partial<BuildItem>) => void;
@@ -350,6 +356,19 @@ export function LoadoutPanel({
         <span className="text-ink-400">
           Unspent <span className="tnum text-ink-100">{fmtInt(timeline.leftover)}</span>
         </span>
+        {dpsContributions.base && (
+          <span
+            className="text-ink-400"
+            title="What the hero deals at these boons holding no items. This plus every held item's Ground/Flight share adds up to the Output panel's DPS."
+          >
+            Hero base DPS{" "}
+            <span className="tnum text-ink-100">{fmtInt(dpsContributions.base.ground)}</span>
+            <span className="text-ink-500"> ground</span>
+            <span className="mx-1 text-ink-700">·</span>
+            <span className="tnum text-ink-100">{fmtInt(dpsContributions.base.flight)}</span>
+            <span className="text-ink-500"> flight</span>
+          </span>
+        )}
       </div>
 
       {rows.length > MAX_ITEM_SLOTS && sellOrder.length === 0 && (
@@ -382,7 +401,7 @@ export function LoadoutPanel({
             const held = timeline.heldSlugs.has(item.slug);
             const threshold = thresholdByIndex.get(index);
             const effects = sideEffects.get(index) ?? [];
-            const contribution = dpsContributions.get(item.slug);
+            const contribution = dpsContributions.shares.get(item.slug);
             return (
               <li
                 key={item.slug}
@@ -502,7 +521,7 @@ export function LoadoutPanel({
                       {contribution && (
                         <span
                           className="tnum rounded-full border border-ink-700 bg-ink-850 px-1.5 py-0.5 text-[10px] text-ink-400"
-                          title="DPS lost if this item alone were removed from the build"
+                          title="This item's share of the Output panel's DPS. The hero base plus every held item's share adds up exactly to the headline; damage bonuses multiply each other, so the boost they give together is split evenly between the items involved."
                         >
                           <span className="text-ink-500">Ground</span>{" "}
                           {fmtDelta(contribution.ground, 0)}

@@ -127,3 +127,26 @@ per the same page's patch history ("Dec 16 2025: When Armor Piercing Rounds
 Proc's, Plated Armor can no longer stop the Proc'd Bullet") — both Plated
 Armor's weapon-damage deflection *and* its separate on-hit-effect block
 (spirit riding on the bullet, procs), not just one half.
+
+**Per-item DPS on the build page must add up to the headline.** The chips
+next to each held item are Shapley shares (`dpsAttribution` in
+`metrics.ts`): each item's marginal DPS averaged over every order the held
+items could have been added in, scored exactly as the build has them set, at
+the build's boons. Hero base (shown in the loadout summary) + every share =
+the Output panel's Ground/Flight DPS, and the whole numbers are rounded
+together (`roundToTotal`) so they add up on paper too. The old leave-one-out
+deltas didn't: damage bonuses multiply, so every interaction was counted once
+per item involved, and they forced all conditionals on / full stacks while
+the Output panel used the build's real toggles. `itemContributions` is still
+leave-one-out — that's the right question for value per soul on the compare
+page, just not for explaining the headline.
+
+**"What if?" is the moment right after that purchase.** Same items above it
+(as set, with the real plan's sells), nothing below it, and the boons the
+player had right after the *real* purchase at that slot — pinned for every
+candidate, never the boons the souls slider has reached since. Only the slot
+item gets the stack assumption, the actual pick included.
+
+**Flight's magazine** is the ground magazine plus 50% of *base* ammo, and
+only once Flight's tier 1 upgrade is taken — so two builds with the same
+per-bullet damage in flight can differ a lot per magazine purely by AP order.

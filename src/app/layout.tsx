@@ -14,6 +14,20 @@ export const metadata: Metadata = {
     "Deadlock build optimiser for Vindicta: gun and spirit DPS, item comparison and value per soul.",
 };
 
+// Formatted on the server in a fixed locale and zone, so every visitor sees
+// the same date and the client never re-renders it differently.
+const LAST_UPDATED = (() => {
+  const raw = process.env.NEXT_PUBLIC_LAST_UPDATED;
+  const date = raw ? new Date(raw) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+})();
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // Extensions that restyle pages (Dark Reader and friends) add attributes to
@@ -34,6 +48,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </span>
             </Link>
             <NavLinks />
+            {LAST_UPDATED && (
+              <span
+                className="ml-auto shrink-0 text-[11px] text-ink-500"
+                title="When the site's item data or calculations last changed"
+              >
+                <span className="hidden sm:inline">Last updated: </span>
+                <time dateTime={process.env.NEXT_PUBLIC_LAST_UPDATED} className="tnum text-ink-300">
+                  {LAST_UPDATED}
+                </time>
+              </span>
+            )}
           </div>
         </header>
         <main id="main-content" className="mx-auto max-w-[1800px] px-4 py-4">

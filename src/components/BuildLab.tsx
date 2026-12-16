@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useBuilds } from "@/lib/store/useBuilds";
 import { calculateBuild } from "@/lib/calc/engine";
-import { itemContributions } from "@/lib/calc/metrics";
+import { dpsAttribution } from "@/lib/calc/metrics";
 import { encodeBuildCode, resolveBuildCode, toSharedBuild } from "@/lib/buildCode";
 import { normalizeBuild } from "@/lib/build";
+import { roundToTotal } from "@/lib/format";
 import type { Build, CalcContext } from "@/lib/types";
 import { BuildTabs } from "./BuildTabs";
 import { HeroControls } from "./HeroControls";
@@ -92,20 +93,31 @@ export function BuildLab({ ctx, sharedCode }: { ctx: CalcContext; sharedCode?: s
     [build],
   );
 
-  // Ground and Flight DPS lost if each held item alone were removed, shown per
-  // row in the purchase order so "is this worth its souls" doesn't require a
-  // trip to the compare page.
+  // Each held item's share of the headline Ground/Flight DPS, plus the hero's
+  // own baseline, adding up exactly to the Output panel's numbers (see
+  // `dpsAttribution`). Up to 4096 engine runs, so it trails the input by a
+  // frame rather than blocking the slider.
+  const deferredBuild = useDeferredValue(build);
+  const attribution = useMemo(
+    () => (deferredBuild ? dpsAttribution(deferredBuild, ctx) : null),
+    [deferredBuild, ctx],
+  );
   const dpsContributions = useMemo(() => {
-    const map = new Map<string, { ground: number; flight: number }>();
-    if (!build) return map;
-    const ground = itemContributions(build, ctx, "groundDps");
-    const flight = itemContributions(build, ctx, "flightDps");
-    const flightBySlug = new Map(flight.map((c) => [c.item.slug, c.delta]));
-    for (const c of ground) {
-      map.set(c.item.slug, { ground: c.delta, flight: flightBySlug.get(c.item.slug) ?? 0 });
-    }
-    return map;
-  }, [build, ctx]);
+    const pick = (set: { raw: number; shredded: number }) => (shred ? set.shredded : set.raw);
+    const shares = new Map<string, { ground: number; flight: number }>();
+    if (!attribution) return { base: null, shares };
+    // Rounded together so the whole numbers shown add up to the headline's.
+    const slugs = [...attribution.shares.keys()];
+    const rounded = (mode: "ground" | "flight") =>
+      roundToTotal([
+        pick(attribution.base[mode]),
+        ...slugs.map((slug) => pick(attribution.shares.get(slug)![mode])),
+      ]);
+    const ground = rounded("ground");
+    const flight = rounded("flight");
+    slugs.forEach((slug, i) => shares.set(slug, { ground: ground[i + 1], flight: flight[i + 1] }));
+    return { base: { ground: ground[0], flight: flight[0] }, shares };
+  }, [attribution, shred]);
 
   async function share(publish: boolean) {
     if (!build) return;

@@ -17,7 +17,7 @@ game data before defending a calculation.
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # 128 tests, all must pass
+npm test         # 133 tests, all must pass
 npm run build    # production build
 ```
 
@@ -160,7 +160,7 @@ that implements them: `src/lib/calc/CLAUDE.md`.
 
 ## Testing
 
-`npm test` — 128 tests in six files.
+`npm test` — 133 tests in six files.
 
 - **`calc/engine.test.ts`** — parity against the workbook's own cached values,
   each assertion labelled with the cell it reproduces (`B20`, `E36`, `M30`…),
