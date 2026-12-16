@@ -132,14 +132,18 @@ Armor's weapon-damage deflection *and* its separate on-hit-effect block
 next to each held item are Shapley shares (`dpsAttribution` in
 `metrics.ts`): each item's marginal DPS averaged over every order the held
 items could have been added in, scored exactly as the build has them set, at
-the build's boons. Hero base (shown in the loadout summary) + every share =
+the build's boons. Hero base (first row of the purchase list) + every share =
 the Output panel's Ground/Flight DPS, and the whole numbers are rounded
 together (`roundToTotal`) so they add up on paper too. The old leave-one-out
 deltas didn't: damage bonuses multiply, so every interaction was counted once
 per item involved, and they forced all conditionals on / full stacks while
 the Output panel used the build's real toggles. `itemContributions` is still
 leave-one-out — that's the right question for value per soul on the compare
-page, just not for explaining the headline.
+page, just not for explaining the headline. Shred is in every share: each
+subset is evaluated with the shred its own items bring, so a shred item is
+credited with the extra damage its shred adds to everyone else's damage
+(split evenly with those items), and the base already includes Crow
+Familiar's shred. The "no shred" toggle switches every share to raw.
 
 **"What if?" is the moment right after that purchase.** Same items above it
 (as set, with the real plan's sells), nothing below it, and the boons the

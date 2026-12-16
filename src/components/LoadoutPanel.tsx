@@ -226,6 +226,48 @@ function WhatIfPanel({
   );
 }
 
+/** The hero-base and total lines that bracket the per-item DPS shares. */
+function DpsLedgerRow({
+  label,
+  note,
+  ground,
+  flight,
+  title,
+  total,
+}: {
+  label: string;
+  note: string;
+  ground: number;
+  flight: number;
+  title: string;
+  total?: boolean;
+}) {
+  return (
+    <div
+      className={clsx(
+        "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-[11px]",
+        total ? "border-t border-ink-700 bg-ink-850/60" : "border-b border-ink-800/60",
+      )}
+      title={title}
+    >
+      <span className={total ? "font-semibold text-ink-100" : "text-ink-200"}>
+        {label} <span className="font-normal text-ink-500">· {note}</span>
+      </span>
+      <span className="tnum rounded-full border border-ink-700 bg-ink-850 px-1.5 py-0.5 text-[10px] text-ink-400">
+        <span className="text-ink-500">Ground</span>{" "}
+        <span className={total ? "text-ink-100" : undefined}>
+          {total ? fmtInt(ground) : fmtDelta(ground, 0)}
+        </span>
+        <span className="mx-1 text-ink-700">·</span>
+        <span className="text-ink-500">Flight</span>{" "}
+        <span className={total ? "text-ink-100" : undefined}>
+          {total ? fmtInt(flight) : fmtDelta(flight, 0)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 export function LoadoutPanel({
   build,
   ctx,
@@ -356,19 +398,6 @@ export function LoadoutPanel({
         <span className="text-ink-400">
           Unspent <span className="tnum text-ink-100">{fmtInt(timeline.leftover)}</span>
         </span>
-        {dpsContributions.base && (
-          <span
-            className="text-ink-400"
-            title="What the hero deals at these boons holding no items. This plus every held item's Ground/Flight share adds up to the Output panel's DPS."
-          >
-            Hero base DPS{" "}
-            <span className="tnum text-ink-100">{fmtInt(dpsContributions.base.ground)}</span>
-            <span className="text-ink-500"> ground</span>
-            <span className="mx-1 text-ink-700">·</span>
-            <span className="tnum text-ink-100">{fmtInt(dpsContributions.base.flight)}</span>
-            <span className="text-ink-500"> flight</span>
-          </span>
-        )}
       </div>
 
       {rows.length > MAX_ITEM_SLOTS && sellOrder.length === 0 && (
@@ -396,6 +425,16 @@ export function LoadoutPanel({
           Click items in the shop below. The order you add them is the order they get bought.
         </p>
       ) : (
+        <>
+        {dpsContributions.base && (
+          <DpsLedgerRow
+            label="Hero base"
+            note="No items, at these boons — her gun plus Flight's own spirit damage"
+            ground={dpsContributions.base.ground}
+            flight={dpsContributions.base.flight}
+            title="What Vindicta deals holding nothing at the current boons. Every held item's Ground/Flight share below is added on top of this."
+          />
+        )}
         <ol className="divide-y divide-ink-800/60">
           {rows.map(({ item, entry }, index) => {
             const held = timeline.heldSlugs.has(item.slug);
@@ -648,6 +687,23 @@ export function LoadoutPanel({
             );
           })}
         </ol>
+        {dpsContributions.base && (
+          <DpsLedgerRow
+            label="Total"
+            note="Hero base + every held item — same as the Output panel"
+            ground={
+              dpsContributions.base.ground +
+              [...dpsContributions.shares.values()].reduce((sum, s) => sum + s.ground, 0)
+            }
+            flight={
+              dpsContributions.base.flight +
+              [...dpsContributions.shares.values()].reduce((sum, s) => sum + s.flight, 0)
+            }
+            title="Hero base plus each held item's share. Sold and absorbed items have no share, since they're not in the inventory."
+            total
+          />
+        )}
+        </>
       )}
     </section>
   );

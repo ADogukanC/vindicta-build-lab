@@ -361,3 +361,24 @@ describe("dpsAttribution", () => {
     expect([...dpsAttribution(build, ctx).shares.keys()]).toEqual(["close-quarters"]);
   });
 });
+
+describe("dpsAttribution and resist shred", () => {
+  it("credits a shred-only item with the extra damage its shred adds to everything else", () => {
+    // Rusted Barrel deals no damage itself; its share is purely its bullet
+    // shred multiplying the rest of the build's weapon damage.
+    const entries = ["close-quarters", "hollow-point", "rusted-barrel"].map((slug) => ({
+      ...createBuildItem(bySlug.get(slug)!),
+      shredActive: true,
+    }));
+    const build = createBuild({ items: entries, soulsEarned: 30000, enemyBulletResistPct: 30 });
+    const headline = calculateBuild(build, ctx);
+    const { base, shares } = dpsAttribution(build, ctx);
+    const barrel = shares.get("rusted-barrel")!;
+    // With shred switched off, all that's left is the small weapon-investment
+    // bump from its souls counting toward the Weapon category.
+    expect(barrel.ground.raw).toBeLessThan(2);
+    expect(barrel.ground.shredded).toBeGreaterThan(barrel.ground.raw + 10);
+    const sum = [...shares.values()].reduce((s, p) => s + p.ground.shredded, base.ground.shredded);
+    expect(sum).toBeCloseTo(headline.groundDps, 6);
+  });
+});
